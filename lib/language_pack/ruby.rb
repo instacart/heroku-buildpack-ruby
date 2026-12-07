@@ -2,6 +2,7 @@ require "tmpdir"
 require "digest/md5"
 require "benchmark"
 require "rubygems"
+require "json"
 require "language_pack"
 require "language_pack/base"
 require "language_pack/ruby_version"
@@ -15,6 +16,13 @@ require "language_pack/version"
 class LanguagePack::Ruby < LanguagePack::Base
   NAME = "ruby"
   NODE_BP_PATH = "vendor/node/bin"
+  PNPM_PACKAGE_MANAGER_PATTERN = %r{
+    \Apnpm@
+    (?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)
+    (?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?
+    (?:\+sha(?:1|224|256|384|512)\.[A-Za-z0-9+/=-]+)?
+    \z
+  }x
 
   # detects if this is a valid Ruby app
   # @return [Boolean] true if it's a Ruby app
@@ -779,7 +787,11 @@ class LanguagePack::Ruby < LanguagePack::Base
   def add_yarn_binary
     return [] if yarn_preinstalled?
 
-    if Pathname(app_path).join("yarn.lock").exist? || bundler.has_gem?("webpacker")
+    has_yarn_lock = Pathname(app_path).join("yarn.lock").exist?
+    if has_yarn_lock || bundler.has_gem?("webpacker")
+      # Preserve the Yarn lockfile path; bypass Webpacker-triggered Yarn only
+      # when pnpm is both pinned in package.json and locked for the app.
+      return [] if !has_yarn_lock && pnpm_managed_app?
 
       version = @yarn_installer.version
       old_version = @metadata.fetch("default_yarn_version") { version }
@@ -810,6 +822,22 @@ class LanguagePack::Ruby < LanguagePack::Base
     else
       []
     end
+  end
+
+  def pnpm_managed_app?
+    app_root = Pathname(app_path)
+    return false unless app_root.join("pnpm-lock.yaml").file?
+
+    package_json = app_root.join("package.json")
+    return false unless package_json.file?
+
+    manifest = JSON.parse(package_json.read)
+    return false unless manifest.is_a?(Hash)
+
+    package_manager = manifest["packageManager"]
+    package_manager.is_a?(String) && PNPM_PACKAGE_MANAGER_PATTERN.match?(package_manager)
+  rescue JSON::ParserError, EncodingError, SystemCallError
+    false
   end
 
   def has_yarn_binary?
