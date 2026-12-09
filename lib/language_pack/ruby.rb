@@ -785,12 +785,21 @@ class LanguagePack::Ruby < LanguagePack::Base
   end
 
   def add_yarn_binary
+    projects = ENV["RUBY_BUILDPACK_PNPM_PROJECTS"]
+    unless projects.nil?
+      unless pnpm_managed_projects?(projects)
+        raise "Invalid RUBY_BUILDPACK_PNPM_PROJECTS: roots must be relative and stay within the app; " \
+          "each needs an exact pnpm packageManager and pnpm-lock.yaml, with no app or selected-root yarn.lock"
+      end
+      return []
+    end
+
     return [] if yarn_preinstalled?
 
     has_yarn_lock = Pathname(app_path).join("yarn.lock").exist?
     if has_yarn_lock || bundler.has_gem?("webpacker")
       # Preserve the Yarn lockfile path; bypass Webpacker-triggered Yarn only
-      # when pnpm is both pinned in package.json and locked for the app.
+      # when the legacy app-root pnpm heuristic is pinned and locked.
       return [] if !has_yarn_lock && pnpm_managed_app?
 
       version = @yarn_installer.version
@@ -838,6 +847,44 @@ class LanguagePack::Ruby < LanguagePack::Base
     package_manager.is_a?(String) && PNPM_PACKAGE_MANAGER_PATTERN.match?(package_manager)
   rescue JSON::ParserError, EncodingError, SystemCallError
     false
+  end
+
+  def pnpm_managed_projects?(projects)
+    return false if projects.empty?
+
+    app_root = Pathname(app_path).realpath
+    return false if app_root.join("yarn.lock").exist?
+
+    project_paths = projects.split(",", -1)
+    return false if project_paths.uniq.length != project_paths.length
+    return false if project_paths.any? do |path|
+      path.empty? || path != path.strip || path.include?("\\") || path.include?("\0") ||
+        path.start_with?("~") || path.match?(/\A[A-Za-z]:/) || Pathname(path).absolute? ||
+        path.split("/", -1).any? { |component| component.empty? || component == "." || component == ".." }
+    end
+
+    project_paths.all? do |path|
+      project_root = app_root.join(path).realpath
+      next false unless project_root.directory? && project_root != app_root
+      next false unless pnpm_path_within?(project_root, app_root)
+      next false if project_root.join("yarn.lock").exist?
+
+      package_json = project_root.join("package.json")
+      pnpm_lock = project_root.join("pnpm-lock.yaml")
+      next false unless package_json.file? && pnpm_lock.file?
+      next false unless pnpm_path_within?(package_json.realpath, project_root)
+      next false unless pnpm_path_within?(pnpm_lock.realpath, project_root)
+
+      manifest = JSON.parse(package_json.read)
+      package_manager = manifest["packageManager"] if manifest.is_a?(Hash)
+      package_manager.is_a?(String) && PNPM_PACKAGE_MANAGER_PATTERN.match?(package_manager)
+    end
+  rescue JSON::ParserError, EncodingError, SystemCallError, ArgumentError
+    false
+  end
+
+  def pnpm_path_within?(path, root)
+    path == root || path.to_s.start_with?("#{root}#{File::SEPARATOR}")
   end
 
   def has_yarn_binary?
