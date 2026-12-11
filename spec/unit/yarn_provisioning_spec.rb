@@ -79,6 +79,21 @@ describe "Ruby buildpack Yarn provisioning" do
     ENV.delete("RUBY_BUILDPACK_PNPM_PROJECTS") unless original_pnpm_projects
   end
 
+  def with_pnpm_projects_in_env_dir(projects)
+    user_env_hash = LanguagePack::ShellHelpers.user_env_hash
+    original_user_env_hash = user_env_hash.dup
+    user_env_hash.clear
+
+    Dir.mktmpdir do |env_dir|
+      Pathname(env_dir).join("RUBY_BUILDPACK_PNPM_PROJECTS").write(projects)
+      LanguagePack::ShellHelpers.initialize_env(env_dir)
+      yield
+    end
+  ensure
+    user_env_hash.clear
+    user_env_hash.merge!(original_user_env_hash)
+  end
+
   def expect_invalid_pnpm_projects
     expect { yield }.to raise_error(
       RuntimeError,
@@ -137,6 +152,26 @@ describe "Ruby buildpack Yarn provisioning" do
     with_app(package_json: {"packageManager" => "pnpm@9.15.9"}) do |dir|
       expect(yarn_binaries(dir, webpacker: false)).to eq([])
       expect(yarn_binaries(dir, yarn_preinstalled: true)).to eq([])
+    end
+  end
+
+  it "loads selected pnpm projects from env-dir when process ENV is unset" do
+    with_app do |dir|
+      add_pnpm_project(dir, "engines/admin")
+
+      with_pnpm_projects_in_env_dir("engines/admin") do
+        expect(ENV).not_to have_key("RUBY_BUILDPACK_PNPM_PROJECTS")
+        expect(yarn_binaries(dir)).to eq([])
+      end
+    end
+  end
+
+  it "fails closed for invalid pnpm projects loaded from env-dir" do
+    with_app do |dir|
+      with_pnpm_projects_in_env_dir("../outside") do
+        expect(ENV).not_to have_key("RUBY_BUILDPACK_PNPM_PROJECTS")
+        expect_invalid_pnpm_projects { yarn_binaries(dir) }
+      end
     end
   end
 

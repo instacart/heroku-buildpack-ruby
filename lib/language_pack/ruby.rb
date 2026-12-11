@@ -785,7 +785,7 @@ class LanguagePack::Ruby < LanguagePack::Base
   end
 
   def add_yarn_binary
-    projects = ENV["RUBY_BUILDPACK_PNPM_PROJECTS"]
+    projects = env("RUBY_BUILDPACK_PNPM_PROJECTS")
     unless projects.nil?
       unless pnpm_managed_projects?(projects)
         raise "Invalid RUBY_BUILDPACK_PNPM_PROJECTS: roots must be relative and stay within the app; " \
