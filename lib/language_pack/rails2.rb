@@ -53,6 +53,11 @@ class LanguagePack::Rails2 < LanguagePack::Ruby
   private
 
   def has_jobs_work_task?
+    if env("RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION") == "1"
+      puts "Skipping jobs:work detection for the default worker process"
+      return false
+    end
+
     rake.task("jobs:work").is_defined?
   end
 
