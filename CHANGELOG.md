@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Set `RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION=1` at build time to omit the inferred `jobs:work` worker from Rails release metadata without changing asset precompilation.
+- When `RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION` is set at build time (even to an empty value), omit the inferred `jobs:work` worker from Rails release metadata. Leave it unset for normal detection. Asset precompilation is unchanged.
 
 - Skip automatic Yarn provisioning for Webpacker apps with a pinned pnpm package manager and pnpm lockfile when no Yarn lockfile is present.
 

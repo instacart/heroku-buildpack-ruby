@@ -3,6 +3,7 @@ require "tmpdir"
 require "language_pack/rails8"
 
 describe "Rails default worker detection" do
+  let(:flag) { "RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION" }
   let(:pack) do
     Class.new(LanguagePack::Rails8) do
       def initialize
@@ -15,10 +16,10 @@ describe "Rails default worker detection" do
   end
 
   around do |example|
-    original = ENV.delete("RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION")
+    original = ENV.delete(flag)
     Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
   ensure
-    ENV["RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION"] = original
+    ENV[flag] = original
   end
 
   it "still advertises jobs:work by default when the task exists" do
@@ -26,14 +27,11 @@ describe "Rails default worker detection" do
     expect(pack.default_process_types.fetch("worker")).to eq("bundle exec rake jobs:work")
   end
 
-  it "does not load the Rakefile for process types when opted out" do
-    ENV["RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION"] = "1"
+  it "skips Rake for release metadata but still runs cold asset compilation when the flag is present" do
+    ENV[flag] = ""
     File.write("Rakefile", 'abort "unexpected task discovery"')
     expect(pack.default_process_types.keys).to contain_exactly("web", "console", "rake")
-  end
 
-  it "still discovers and runs assets:precompile on a cold build when opted out" do
-    ENV["RUBY_BUILDPACK_SKIP_JOBS_WORK_DETECTION"] = "1"
     File.write("Rakefile", 'task("assets:precompile") { File.write("compiled", "ok") }')
     pack.send(:run_assets_precompile_rake_task)
     expect(File.read("compiled")).to eq("ok")
